@@ -1,0 +1,14 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+data/processed/chroma/
+langfuse-data/
+
+# Private notes: never commit or push
+docs/build_log.md
+
+# Local logs of the services
+logs/

@@ -1,0 +1,23 @@
+# Open WebUI: the browser chat window for our local model (port 3002).
+# Start with: docker compose up -d   (or scripts/start_services.sh)
+# The model server (vLLM) runs on the Mac itself, not in this file.
+services:
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3002:8080"          # only this Mac can reach it
+    environment:
+      OPENAI_API_BASE_URL: http://host.docker.internal:8000/v1   # vLLM on the Mac
+      OPENAI_API_KEY: EMPTY            # our local server needs no key
+      ENABLE_OLLAMA_API: "false"
+      WEBUI_AUTH: "false"              # no login; safe only on localhost
+    volumes:
+      - open-webui:/app/backend/data   # keeps chats between restarts
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # makes host.docker.internal work on Linux too
+
+volumes:
+  open-webui:
+    external: true                     # the volume created by our manual run; never deleted by compose down
