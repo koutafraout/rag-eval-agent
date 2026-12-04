@@ -6,8 +6,11 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+import chromadb
+from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
 from pypdf import PdfReader
 
+from rag_eval_agent.config import CHROMA_COLLECTION, CHROMA_DIR, EMBED_MODEL
 from rag_eval_agent.synthetic_docs import ID_PREFIX
 
 DOC_TYPE_BY_PREFIX = {prefix: doc_type for doc_type, prefix in ID_PREFIX.items()}  # "TR" -> "test_report"
@@ -94,3 +97,28 @@ def chunk_folder(folder: Path) -> list[Chunk]:
     """Chunk every .md and .pdf file in a folder, in file-name order."""
     files = sorted(p for p in folder.iterdir() if p.suffix in {".md", ".pdf"})
     return [chunk for path in files for chunk in chunk_document(path)]
+
+
+def chunk_metadata(chunk: Chunk) -> dict[str, str]:
+    """Return the labels stored next to each chunk in Chroma (values must be plain strings or numbers)."""
+    return {"doc_id": chunk.doc_id, "doc_type": chunk.doc_type, "section": chunk.section,
+            "file": chunk.file, "fmt": chunk.fmt, "mentions": "; ".join(chunk.mentions)}
+
+
+def get_collection(reset: bool = False) -> chromadb.Collection:
+    """Open the Chroma collection on disk; with reset=True, delete it first and start empty."""
+    client = chromadb.PersistentClient(path=str(CHROMA_DIR))
+    if reset and CHROMA_COLLECTION in [c.name for c in client.list_collections()]:
+        client.delete_collection(CHROMA_COLLECTION)
+    embedder = SentenceTransformerEmbeddingFunction(model_name=EMBED_MODEL, normalize_embeddings=True)
+    return client.get_or_create_collection(CHROMA_COLLECTION, embedding_function=embedder,
+                                           configuration={"hnsw": {"space": "cosine"}})
+
+
+def build_index(chunks: list[Chunk]) -> chromadb.Collection:
+    """Embed all chunks and store them with their metadata in a fresh collection."""
+    collection = get_collection(reset=True)
+    collection.add(ids=[c.chunk_id for c in chunks],
+                   documents=[c.text for c in chunks],
+                   metadatas=[chunk_metadata(c) for c in chunks])
+    return collection

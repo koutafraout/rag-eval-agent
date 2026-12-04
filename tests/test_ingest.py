@@ -3,8 +3,8 @@
 import pandas as pd
 
 from rag_eval_agent.config import PART_MENTIONS_CSV, RAW_DOCS_DIR
-from rag_eval_agent.ingest import (chunk_document, chunk_folder, find_part_mentions, pdf_text_to_markdown, slug,
-                                   split_sections)
+from rag_eval_agent.ingest import (chunk_document, chunk_folder, chunk_metadata, find_part_mentions,
+                                   pdf_text_to_markdown, slug, split_sections)
 
 MD = """# Test Report TR-001: proof pressure test of HPV-7
 
@@ -65,3 +65,11 @@ def test_found_mentions_match_the_ground_truth():
     for c in chunk_folder(RAW_DOCS_DIR):
         found.setdefault(c.doc_id, set()).update(c.mentions)
     assert found == truth
+
+
+def test_chunk_metadata_is_flat_strings():
+    chunk = chunk_document(RAW_DOCS_DIR / "NCR-001.pdf")[1]
+    meta = chunk_metadata(chunk)
+    assert meta["doc_id"] == "NCR-001" and meta["section"] == "Description of non-conformance"
+    assert meta["mentions"] == "Hydraulic Pump Valve 7; hyd. pump valve #7"
+    assert all(isinstance(v, str) for v in meta.values())
