@@ -19,5 +19,6 @@ CHROMA_DIR = PROCESSED_DIR / "chroma"                # vector database on disk (
 CHROMA_COLLECTION = "chunks"                         # like a table name in a database
 
 EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
+TOP_K = 5                                            # how many chunks a search returns
 
 SEED = 42  # fixed, so data and results are reproducible
