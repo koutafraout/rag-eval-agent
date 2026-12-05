@@ -4,6 +4,7 @@ import argparse
 
 from rag_eval_agent.agent import run_agent
 from rag_eval_agent.baseline_rag import answer_question
+from rag_eval_agent.llm import flush_traces
 
 
 def main() -> None:
@@ -23,6 +24,7 @@ def main() -> None:
     print(f"\nAnswer:    {result.answer}")
     print(f"Citations: {', '.join(result.citations) or '-'}")
     print(f"Retrieved: {', '.join(result.retrieved)}")
+    flush_traces()   # send the trace to LangFuse before the program ends
 
 
 if __name__ == "__main__":

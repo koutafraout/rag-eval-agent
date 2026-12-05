@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from rag_eval_agent.config import TOP_K
-from rag_eval_agent.llm import make_llm
+from rag_eval_agent.llm import make_llm, tracing_callbacks
 from rag_eval_agent.retrieval import format_sources, search
 
 # "/no_think" switches off Qwen3's long hidden reasoning, so answers come in seconds, not minutes.
@@ -24,6 +24,7 @@ Rules:
 /no_think"""
 
 DOC_ID_PATTERN = re.compile(r"\b(?:SPEC|TR|NCR|MR)-\d{3}\b")
+BRACKETS = re.compile(r"\[([^\]]+)\]")   # "[NCR-001]" or "[TR-001, NCR-001]"
 
 
 @dataclass(frozen=True)
@@ -37,8 +38,9 @@ class RagAnswer:
 
 
 def cited_doc_ids(answer: str) -> list[str]:
-    """Return the document IDs cited in an answer, in order, each once."""
-    return list(dict.fromkeys(DOC_ID_PATTERN.findall(answer)))
+    """Return the document IDs cited in square brackets, in order, each once. IDs in running text don't count."""
+    ids = [doc_id for group in BRACKETS.findall(answer) for doc_id in DOC_ID_PATTERN.findall(group)]
+    return list(dict.fromkeys(ids))
 
 
 def answer_question(question: str, k: int = TOP_K) -> RagAnswer:
@@ -46,5 +48,6 @@ def answer_question(question: str, k: int = TOP_K) -> RagAnswer:
     results = search(question, k)
     messages = [SystemMessage(SYSTEM_PROMPT),
                 HumanMessage(f"Sources:\n\n{format_sources(results)}\n\nQuestion: {question}")]
-    answer = make_llm().invoke(messages).content.strip()
+    config = {"callbacks": tracing_callbacks(), "run_name": "baseline_rag"}
+    answer = make_llm().invoke(messages, config=config).content.strip()
     return RagAnswer(question, answer, [r.chunk_id for r in results], cited_doc_ids(answer))

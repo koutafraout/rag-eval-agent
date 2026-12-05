@@ -3,8 +3,12 @@
 import pytest
 from langchain_core.messages import AIMessage
 
-from rag_eval_agent.agent import (build_graph, chunk_ids_in, lookup_part, part_ids_in, route_after_agent, run_tool,
-                                  search_documents, tool_calls_made)
+from langchain_core.messages import HumanMessage
+from langgraph.graph import END
+
+from rag_eval_agent.agent import (NO_ANSWER, REPEAT_MESSAGE, build_graph, call_key, check_citations_node,
+                                  chunk_ids_in, citations_ok, lookup_part, part_ids_in, route_after_agent,
+                                  route_after_check, run_tool, search_documents, tool_calls_made, tools_node)
 from rag_eval_agent.config import CHROMA_DIR, PARTS_REGISTRY_JSON
 
 needs_data = pytest.mark.skipif(not (CHROMA_DIR.exists() and PARTS_REGISTRY_JSON.exists()),
@@ -52,7 +56,7 @@ def test_run_tool_turns_errors_into_messages():
 def test_route_after_agent():
     call = {"name": "lookup_part", "args": {"name": "HPV-7"}, "id": "1"}
     assert route_after_agent({"messages": [AIMessage("", tool_calls=[call])]}) == "tools"
-    assert route_after_agent({"messages": [AIMessage("The answer [TR-001].")]}) == "finalize"
+    assert route_after_agent({"messages": [AIMessage("The answer [TR-001].")]}) == "check_citations"
 
 
 def test_tool_calls_made_is_readable():
@@ -61,4 +65,45 @@ def test_tool_calls_made_is_readable():
 
 
 def test_graph_has_the_expected_nodes():
-    assert set(build_graph().get_graph().nodes) == {"__start__", "agent", "tools", "finalize", "__end__"}
+    assert set(build_graph().get_graph().nodes) == {"__start__", "agent", "tools", "check_citations", "__end__"}
+
+
+def test_call_key_ignores_argument_order():
+    a = {"name": "search_documents", "args": {"query": "x", "doc_type": "ncr"}}
+    b = {"name": "search_documents", "args": {"doc_type": "ncr", "query": "x"}}
+    assert call_key(a) == call_key(b)
+
+
+def test_repeated_tool_call_is_not_run_again():
+    call = {"name": "lookup_part", "args": {"name": "wing spar"}, "id": "1"}
+    again = {**call, "id": "2"}
+    state = {"messages": [AIMessage("", tool_calls=[call]), AIMessage("", tool_calls=[again])],
+             "resolved_parts": [], "retrieved_chunks": []}
+    assert tools_node(state)["messages"][0].content == REPEAT_MESSAGE
+
+
+def test_citations_ok():
+    retrieved = {"TR-001", "NCR-001"}
+    assert citations_ok("Leak [TR-001].", ["TR-001"], retrieved)
+    assert citations_ok("I don't know.", [], retrieved)
+    assert not citations_ok("Leak at 4200 psi.", [], retrieved)            # no citation
+    assert not citations_ok("Leak [TR-009].", ["TR-009"], retrieved)       # cites a document it never saw
+
+
+def citation_state(answer: str, retried: bool) -> dict:
+    return {"messages": [HumanMessage("q"), AIMessage(answer)], "retrieved_chunks": ["TR-001#result"],
+            "retried": retried, "answer": ""}
+
+
+def test_check_citations_accepts_a_backed_answer():
+    update = check_citations_node(citation_state("It failed [TR-001].", retried=False))
+    assert update == {"answer": "It failed [TR-001].", "citations": ["TR-001"]}
+
+
+def test_check_citations_asks_once_then_says_i_dont_know():
+    first = check_citations_node(citation_state("It failed [TR-009].", retried=False))
+    assert first["retried"] and "cite" in first["messages"][0].content
+    assert route_after_check({**citation_state("x", True), **first}) == "agent"
+    second = check_citations_node(citation_state("It failed [TR-009].", retried=True))
+    assert second == {"answer": NO_ANSWER, "citations": []}
+    assert route_after_check(second) == END
