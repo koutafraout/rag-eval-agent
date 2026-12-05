@@ -1,7 +1,7 @@
 """Tests for entity resolution of part names (Step 4b)."""
 
 from rag_eval_agent.entity_resolution import (acronym, build_registry, canonical_name, cluster_names, is_match,
-                                              naive_match, normalise, pair_metrics, similarity)
+                                              naive_match, normalise, pair_metrics, resolve_part, similarity)
 
 HPV7 = ["HPV-7", "HPV 07", "Hydraulic Pump Valve 7", "hyd. pump valve #7"]
 
@@ -53,3 +53,23 @@ def test_pair_metrics():
     truth = {"a": "P1", "b": "P1", "c": "P2"}
     assert pair_metrics([["a", "b"], ["c"]], truth) == {"precision": 1.0, "recall": 1.0, "f1": 1.0}
     assert pair_metrics([["a", "b", "c"]], truth) == {"precision": 0.333, "recall": 1.0, "f1": 0.5}
+
+
+REGISTRY = {"HPV-7": {"aliases": ["HPV-7", "Hydraulic Pump Valve 7"], "doc_ids": ["TR-001"]},
+            "HPV-17": {"aliases": ["HPV-17", "Hydraulic Pump Valve 17"], "doc_ids": ["TR-003"]},
+            "CTV-5": {"aliases": ["CTV-5", "Cabin Temperature Valve 5"], "doc_ids": ["TR-008"]}}
+
+
+def test_resolve_part_with_number_finds_one_part():
+    assert resolve_part("hyd. pump valve #7", REGISTRY) == ["HPV-7"]
+    assert resolve_part("HPV 17", REGISTRY) == ["HPV-17"]
+
+
+def test_resolve_part_without_number_lists_all_candidates():
+    assert sorted(resolve_part("hydraulic pump valve", REGISTRY)) == ["HPV-17", "HPV-7"]
+    assert sorted(resolve_part("valve", REGISTRY)) == ["CTV-5", "HPV-17", "HPV-7"]
+
+
+def test_resolve_part_unknown_name_or_number():
+    assert resolve_part("wing spar", REGISTRY) == []
+    assert resolve_part("Hydraulic Pump Valve 9", REGISTRY) == []

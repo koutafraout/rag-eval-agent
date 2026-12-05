@@ -1,4 +1,4 @@
-"""Step 3: search the Chroma index by meaning, optionally filtered by document type."""
+"""Search the Chroma index by meaning, optionally filtered by document type and by documents (Steps 3 and 5)."""
 
 from __future__ import annotations
 
@@ -28,8 +28,25 @@ def to_results(raw: dict) -> list[SearchResult]:
     ]
 
 
-def search(query: str, k: int = TOP_K, doc_type: str | None = None) -> list[SearchResult]:
-    """Return the k chunks closest in meaning to the query, best first."""
-    where = {"doc_type": doc_type} if doc_type else None
-    raw = get_collection().query(query_texts=[query], n_results=k, where=where)
+def build_where(doc_type: str | None = None, doc_ids: list[str] | None = None) -> dict | None:
+    """Build a Chroma metadata filter; several conditions are combined with $and."""
+    conditions = []
+    if doc_type:
+        conditions.append({"doc_type": doc_type})
+    if doc_ids:
+        conditions.append({"doc_id": {"$in": doc_ids}})
+    if not conditions:
+        return None
+    return conditions[0] if len(conditions) == 1 else {"$and": conditions}
+
+
+def search(query: str, k: int = TOP_K, doc_type: str | None = None,
+           doc_ids: list[str] | None = None) -> list[SearchResult]:
+    """Return the k chunks closest in meaning to the query, best first, within the filters."""
+    raw = get_collection().query(query_texts=[query], n_results=k, where=build_where(doc_type, doc_ids))
     return to_results(raw)
+
+
+def format_sources(results: list[SearchResult]) -> str:
+    """Put chunks into a prompt, each labelled with its document ID and section, so the model can cite it."""
+    return "\n\n".join(f"[{r.doc_id} | {r.section}]\n{r.text}" for r in results)

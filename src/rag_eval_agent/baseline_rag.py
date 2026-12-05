@@ -12,7 +12,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from rag_eval_agent.config import TOP_K
 from rag_eval_agent.llm import make_llm
-from rag_eval_agent.retrieval import SearchResult, search
+from rag_eval_agent.retrieval import format_sources, search
 
 # "/no_think" switches off Qwen3's long hidden reasoning, so answers come in seconds, not minutes.
 SYSTEM_PROMPT = """You answer questions about engineering documents of the AX-200 aircraft.
@@ -34,11 +34,6 @@ class RagAnswer:
     answer: str
     retrieved: list[str]   # chunk IDs given to the model
     citations: list[str]   # document IDs cited in the answer
-
-
-def format_sources(results: list[SearchResult]) -> str:
-    """Put the chunks into the prompt, each with its ID, so the model can cite it."""
-    return "\n\n".join(f"[{r.doc_id} | {r.section}]\n{r.text}" for r in results)
 
 
 def cited_doc_ids(answer: str) -> list[str]:
