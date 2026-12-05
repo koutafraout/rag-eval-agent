@@ -27,3 +27,4 @@ SEED = 42  # fixed, so data and results are reproducible
 PARTS_REGISTRY_JSON = PROCESSED_DIR / "parts_registry.json"   # canonical part -> aliases and documents
 RESULTS_MD = PROJECT_ROOT / "docs" / "results.md"             # metrics from Steps 4 and 6
 MATCH_THRESHOLD = 85   # two part names with the same number match if their words are at least this similar (0-100)
+CV_FOLDS = 4           # cross-validation rounds for the classifier (the smallest class, NCR, has only 4 documents)

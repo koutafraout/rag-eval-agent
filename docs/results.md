@@ -24,3 +24,39 @@ Documents found per part, with one spelling versus with the registry:
 | HPV-7 | 3.0 | 6 |
 | LGS-12 | 2.0 | 4 |
 | OCP-4 | 2.0 | 4 |
+
+## Step 4a: Document-type classifier
+
+40 documents, 4-fold stratified cross-validation: every document is predicted by a model that did not see it. Input: section text only; the title and header are removed because they name the type.
+
+| model | accuracy | macro_f1 |
+|---|---|---|
+| TF-IDF + logistic regression | 0.9 | 0.719 |
+| same, class_weight='balanced' | 1.0 | 1.0 |
+
+Confusion matrix without class weights (rows = true type, columns = predicted). The 4 NCRs, the smallest class, are all wrong:
+
+| true \ predicted | maintenance_report | ncr | specification | test_report |
+|---|---|---|---|---|
+| maintenance_report | 16 | 0 | 0 | 0 |
+| ncr | 3 | 0 | 0 | 1 |
+| specification | 0 | 0 | 8 | 0 |
+| test_report | 0 | 0 | 0 | 12 |
+
+With balanced class weights:
+
+| true \ predicted | maintenance_report | ncr | specification | test_report |
+|---|---|---|---|---|
+| maintenance_report | 16 | 0 | 0 | 0 |
+| ncr | 0 | 4 | 0 | 0 |
+| specification | 0 | 0 | 8 | 0 |
+| test_report | 0 | 0 | 0 | 12 |
+
+Words with the strongest weight per class:
+
+| doc_type | top words |
+|---|---|
+| maintenance_report | scheduled, scheduled inspection, inspection, inspection of, none required |
+| ncr | by, verified by, was verified, by test, tr |
+| specification | specification, in, this, this specification, 200 |
+| test_report | the requirement, requirement, acceptance, test test, first qualification |
