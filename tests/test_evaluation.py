@@ -5,7 +5,8 @@ import re
 import pandas as pd
 
 from rag_eval_agent.config import EVAL_SET_JSONL, GROUND_TRUTH_CSV, RAW_DOCS_DIR
-from rag_eval_agent.evaluation import CATEGORIES, docs_of, is_abstention, load_eval_set, load_rows, rule_scores, save_rows
+from rag_eval_agent.evaluation import (CATEGORIES, abstention_score, docs_of, is_abstention, load_eval_set, load_rows,
+                                      parse_judgement, rule_scores, save_rows)
 from rag_eval_agent.ingest import read_document
 
 
@@ -68,3 +69,22 @@ def test_save_and_load_rows(tmp_path):
     rows = [{"id": "fact-01", "scores": {"abstained": 0.0}}]
     save_rows(rows, tmp_path / "runs" / "x.jsonl")
     assert load_rows(tmp_path / "runs" / "x.jsonl") == rows
+
+
+def test_parse_judgement():
+    assert parse_judgement('{"score": 4, "reason": "Minor detail missing."}') == (4, "Minor detail missing.")
+    assert parse_judgement('Sure! {"score": 5, "reason": "ok"} Done.') == (5, "ok")
+    assert parse_judgement("Score: 3 - partly right")[0] == 3      # broken JSON: first digit 1-5
+
+
+def test_parse_judgement_without_score_raises():
+    import pytest
+    with pytest.raises(ValueError):
+        parse_judgement("no idea")
+
+
+def test_abstention_score():
+    assert abstention_score("I don't know.", "I don't know.")[0] == 5
+    assert abstention_score("I don't know.", "It costs 500 euros.")[0] == 1
+    assert abstention_score("18 kN.", "I don't know.")[0] == 1
+    assert abstention_score("18 kN.", "It is 18 kN [SPEC-003].") is None     # a real answer: the LLM judges

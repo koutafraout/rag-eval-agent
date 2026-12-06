@@ -1,16 +1,18 @@
 """Step 6: evaluation. Run the baseline and the agent on the eval set as LangFuse experiments and score them.
 
 Rule-based scores (no LLM): was the right document retrieved, are the citations right, "I don't know", latency.
+LLM judge: grades each answer against the expert answer on a 1-5 scale.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from rag_eval_agent.config import EVAL_RUNS_DIR, LANGFUSE_DATASET
+from rag_eval_agent.config import EVAL_RUNS_DIR, JUDGE_PASS_SCORE, LANGFUSE_DATASET
 
 CATEGORIES = ("fact", "multi_doc", "alias", "no_answer")
 SYSTEMS = ("baseline", "agent")
@@ -121,3 +123,79 @@ def save_rows(rows: list[dict], path: Path) -> None:
 def load_rows(path: Path) -> list[dict]:
     """Read rows written by save_rows."""
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+# --- LLM judge ---
+
+JUDGE_PROMPT = """You grade an answer to a question about aircraft engineering documents.
+Compare the ANSWER with the EXPERT ANSWER, which is correct. Ignore wording, style and citations in brackets.
+
+Score:
+5 = all facts of the expert answer are there, nothing wrong
+4 = the main facts are right; a minor detail is missing
+3 = partly right; an important fact is missing
+2 = mostly wrong or missing the point
+1 = wrong
+
+QUESTION: {question}
+EXPERT ANSWER: {expert}
+ANSWER: {answer}
+
+Reply with JSON only: {{"score": <1-5>, "reason": "<one short sentence>"}}
+/no_think"""
+
+
+def parse_judgement(text: str) -> tuple[int, str]:
+    """Read the judge's reply; fall back to the first digit 1-5 if the JSON is broken. Raises if no score."""
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if match:
+        try:
+            data = json.loads(match.group())
+            return int(data["score"]), str(data.get("reason", ""))
+        except (ValueError, KeyError, TypeError):
+            pass
+    digit = re.search(r"\b[1-5]\b", text)
+    if not digit:
+        raise ValueError(f"No score in judge reply: {text!r}")
+    return int(digit.group()), text.strip()
+
+
+def abstention_score(expert: str, answer: str) -> tuple[int, str] | None:
+    """Grade the "I don't know" cases by rule (the small judge model mixes them up); None if neither abstains."""
+    expert_abstains, answer_abstains = is_abstention(expert), is_abstention(answer)
+    if expert_abstains and answer_abstains:
+        return 5, "Rule: both say I don't know."
+    if expert_abstains:
+        return 1, "Rule: gives an answer although the documents contain none."
+    if answer_abstains:
+        return 1, "Rule: says I don't know although the documents contain the answer."
+    return None
+
+
+def judge_answer(question: str, expert: str, answer: str) -> tuple[int, str]:
+    """Grade one answer from 1 to 5: "I don't know" cases by rule, everything else by the LLM judge."""
+    from rag_eval_agent.llm import make_llm
+    ruled = abstention_score(expert, answer)
+    if ruled:
+        return ruled
+    prompt = JUDGE_PROMPT.format(question=question, expert=expert, answer=answer)
+    return parse_judgement(make_llm().invoke(prompt).content)
+
+
+def judge_run(system: str, items: list[EvalItem]) -> list[dict]:
+    """Grade every saved answer of one system, store the grade in the file and as a score in LangFuse."""
+    from langfuse import get_client
+    client = get_client()
+    expert = {item.id: item.expert_answer for item in items}
+    path = EVAL_RUNS_DIR / f"{system}.jsonl"
+    rows = load_rows(path)
+    for row in rows:
+        score, reason = judge_answer(row["question"], expert[row["id"]], row["answer"])
+        row["judge_score"], row["judge_reason"] = score, reason
+        row["scores"]["judge_score"] = float(score)
+        row["scores"]["answer_correct"] = float(score >= JUDGE_PASS_SCORE)
+        client.create_score(trace_id=row["trace_id"], name="judge_score", value=float(score), comment=reason)
+        client.create_score(trace_id=row["trace_id"], name="answer_correct", value=float(score >= JUDGE_PASS_SCORE))
+    client.flush()
+    save_rows(rows, path)
+    return rows
