@@ -38,3 +38,7 @@ LLM_TEMPERATURE = 0.0  # no randomness, so answers are repeatable
 # Step 5: agent harness and tracing
 MAX_AGENT_STEPS = 6    # model calls per question; at the last one the model must answer without tools
 TRACING = bool(os.getenv("LANGFUSE_PUBLIC_KEY"))   # send traces to LangFuse only if keys are set in .env
+
+# Step 6: evaluation
+EVAL_DIR = DATA_DIR / "eval"
+EVAL_SET_JSONL = EVAL_DIR / "eval_set.jsonl"   # questions + expert answers + expected documents (written by hand)
