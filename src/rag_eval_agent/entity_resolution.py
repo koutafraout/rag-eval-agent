@@ -5,12 +5,14 @@ Pipeline: normalise each name -> compare pairs (same number + similar words) -> 
 
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
 from itertools import combinations
 
 from rapidfuzz import fuzz
 
-from rag_eval_agent.config import MATCH_THRESHOLD
+from rag_eval_agent.config import MATCH_THRESHOLD, PARTS_REGISTRY_JSON
 
 ABBREVIATIONS = {"hyd": "hydraulic", "ctrl": "control", "press": "pressure", "temp": "temperature",
                  "ldg": "landing", "pmp": "pump"}
@@ -94,3 +96,31 @@ def pair_metrics(groups: list[list[str]], true_part: dict[str, str]) -> dict[str
     recall = tp / len(actual) if actual else 0.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
     return {"precision": round(precision, 3), "recall": round(recall, 3), "f1": round(f1, 3)}
+
+
+@lru_cache(maxsize=1)
+def load_registry() -> dict[str, dict[str, list[str]]]:
+    """Read the parts registry written by scripts/train_models.py (read once, then cached)."""
+    return json.loads(PARTS_REGISTRY_JSON.read_text())
+
+
+def resolve_part(name: str, registry: dict, threshold: float = MATCH_THRESHOLD) -> list[str]:
+    """Return the IDs of all parts a name may refer to, best first.
+
+    With a number ('hyd. pump valve #7') the number must match, so the answer is usually one part.
+    Without a number ('hydraulic pump valve') several parts can match; the caller has to choose.
+    """
+    tokens = normalise(name).split()
+    number = tokens.pop() if tokens and tokens[-1].isdigit() else None
+    words = " ".join(tokens)
+    scores = {}
+    for part_id, entry in registry.items():
+        best = 0.0
+        for alias in entry["aliases"]:
+            alias_words, alias_number = split_number(normalise(alias))
+            if number and number != alias_number:
+                continue
+            score = 100.0 if acronym(words) == acronym(alias_words) else fuzz.token_set_ratio(words, alias_words)
+            best = max(best, score)
+        scores[part_id] = best
+    return [p for p, s in sorted(scores.items(), key=lambda item: -item[1]) if s >= threshold]

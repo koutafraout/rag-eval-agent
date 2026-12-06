@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from rag_eval_agent.config import CHROMA_DIR, GROUND_TRUTH_CSV
-from rag_eval_agent.retrieval import SearchResult, search, to_results
+from rag_eval_agent.retrieval import SearchResult, build_where, format_sources, search, to_results
 
 needs_index = pytest.mark.skipif(not CHROMA_DIR.exists(), reason="run scripts/ingest.py first")
 
@@ -26,3 +26,20 @@ def test_pump_valve_test_finds_pump_valve_test_reports():
 @needs_index
 def test_doc_type_filter():
     assert all(r.doc_id.startswith("NCR-") for r in search("corrective action", doc_type="ncr"))
+
+
+def test_build_where():
+    assert build_where() is None
+    assert build_where(doc_type="ncr") == {"doc_type": "ncr"}
+    assert build_where("ncr", ["NCR-001"]) == {"$and": [{"doc_type": "ncr"}, {"doc_id": {"$in": ["NCR-001"]}}]}
+
+
+def test_format_sources_labels_each_chunk():
+    results = [SearchResult("TR-001#result", "TR-001", "Result", "FAIL", 0.8)]
+    assert format_sources(results) == "[TR-001 | Result]\nFAIL"
+
+
+@needs_index
+def test_search_within_documents():
+    results = search("corrective action", doc_ids=["NCR-001"])
+    assert results and all(r.doc_id == "NCR-001" for r in results)

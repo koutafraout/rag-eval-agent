@@ -1,4 +1,4 @@
-"""Project settings: paths, the random seed and the embedding model. Chat-model settings are added in Step 5."""
+"""Project settings: paths, seed, models and thresholds. Values that differ per machine come from .env."""
 
 import os
 from pathlib import Path
@@ -28,3 +28,13 @@ PARTS_REGISTRY_JSON = PROCESSED_DIR / "parts_registry.json"   # canonical part -
 RESULTS_MD = PROJECT_ROOT / "docs" / "results.md"             # metrics from Steps 4 and 6
 MATCH_THRESHOLD = 85   # two part names with the same number match if their words are at least this similar (0-100)
 CV_FOLDS = 4           # cross-validation rounds for the classifier (the smallest class, NCR, has only 4 documents)
+
+# Step 5: LLM (any OpenAI-compatible server; local vLLM by default). Switching provider = changing .env only.
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "http://localhost:8000/v1")
+LLM_API_KEY = os.getenv("LLM_API_KEY", "EMPTY")
+CHAT_MODEL = os.getenv("CHAT_MODEL", "mlx-community/Qwen3-8B-4bit")
+LLM_TEMPERATURE = 0.0  # no randomness, so answers are repeatable
+
+# Step 5: agent harness and tracing
+MAX_AGENT_STEPS = 6    # model calls per question; at the last one the model must answer without tools
+TRACING = bool(os.getenv("LANGFUSE_PUBLIC_KEY"))   # send traces to LangFuse only if keys are set in .env
