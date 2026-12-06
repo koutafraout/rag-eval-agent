@@ -45,3 +45,4 @@ EVAL_SET_JSONL = EVAL_DIR / "eval_set.jsonl"   # questions + expert answers + ex
 EVAL_RUNS_DIR = EVAL_DIR / "runs"              # each system's answers and scores, one file per system
 LANGFUSE_DATASET = "ax200-eval"                # dataset name in LangFuse
 JUDGE_PASS_SCORE = 4                           # a judge score of 4 or 5 counts as a correct answer
+EXPERT_RATINGS_CSV = EVAL_DIR / "expert_ratings.csv"   # Karima's own 1-5 grades, to check the judge

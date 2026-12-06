@@ -5,7 +5,8 @@ import re
 import pandas as pd
 
 from rag_eval_agent.config import EVAL_SET_JSONL, GROUND_TRUTH_CSV, RAW_DOCS_DIR
-from rag_eval_agent.evaluation import (CATEGORIES, abstention_score, docs_of, is_abstention, load_eval_set, load_rows,
+from rag_eval_agent.evaluation import (CATEGORIES, abstention_score, agreement, correct_by_category, docs_of, pct,
+                                      pick_answers_to_rate, results_table, is_abstention, load_eval_set, load_rows,
                                       parse_judgement, rule_scores, save_rows)
 from rag_eval_agent.ingest import read_document
 
@@ -40,6 +41,7 @@ def test_docs_of():
 
 def test_is_abstention():
     assert is_abstention("I don't know.") and is_abstention("i don't know, sorry")
+    assert is_abstention("The pressure of HPV-27 is not specified in the sources. I don't know.")
     assert not is_abstention("The pressure is 3000 psi [SPEC-002].")
 
 
@@ -88,3 +90,42 @@ def test_abstention_score():
     assert abstention_score("I don't know.", "It costs 500 euros.")[0] == 1
     assert abstention_score("18 kN.", "I don't know.")[0] == 1
     assert abstention_score("18 kN.", "It is 18 kN [SPEC-003].") is None     # a real answer: the LLM judges
+
+
+def test_pick_answers_to_rate_one_per_question_from_both_systems():
+    rows = {s: [{"id": f"q{i:02d}"} for i in range(25)] for s in ("baseline", "agent")}
+    picked = pick_answers_to_rate(rows, seed=42)
+    assert sorted(p["id"] for p in picked) == [f"q{i:02d}" for i in range(25)]
+    assert {p["system"] for p in picked} == {"baseline", "agent"}
+    assert picked == pick_answers_to_rate(rows, seed=42)          # same seed, same sheet
+    assert [p["id"] for p in picked] != sorted(p["id"] for p in picked)   # shuffled
+
+
+def test_agreement_perfect_and_partial():
+    perfect = agreement([5, 4, 1, 2, 5], [5, 4, 1, 2, 5])
+    assert perfect["exact_agreement"] == 1.0 and perfect["kappa_weighted"] == 1.0 and perfect["spearman"] == 1.0
+    close = agreement([5, 4, 1, 2, 5], [4, 4, 1, 1, 5])
+    assert close["exact_agreement"] == 0.6 and close["pass_fail_agreement"] == 1.0
+    assert 0.8 < close["kappa_weighted"] < 1.0                  # small disagreements cost little
+
+
+def test_pct():
+    assert pct([1.0, 1.0, 0.0, 1.0]) == "75 %" and pct([]) == "-"
+
+
+def run_row(category, correct, abstained, latency=1.0):
+    scores = {"answer_correct": correct, "abstained": abstained, "retrieval_hit": correct,
+              "retrieval_recall": correct, "citation_correct": correct}
+    if category == "no_answer":
+        scores = {"abstained": abstained, "correct_abstention": abstained, "answer_correct": abstained}
+    return {"category": category, "scores": scores, "latency_s": latency}
+
+
+def test_results_table_counts_answerable_and_no_answer_separately():
+    rows = [run_row("fact", 1.0, 0.0, 2.0), run_row("fact", 0.0, 1.0, 4.0), run_row("no_answer", 1.0, 1.0, 1.0)]
+    table = results_table(rows)
+    assert table["Answer correct (judge >= 4)"] == "50 %"
+    assert table['Correct "I don\'t know" (no answer exists)'] == "1/1"
+    assert table['Wrong "I don\'t know" (answer exists)'] == "1/2"
+    assert table["Median latency"] == "2.0 s"
+    assert correct_by_category(rows)["fact"] == "50 %" and correct_by_category(rows)["alias"] == "-"

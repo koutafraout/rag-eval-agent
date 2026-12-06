@@ -2,11 +2,13 @@
 
 Rule-based scores (no LLM): was the right document retrieved, are the citations right, "I don't know", latency.
 LLM judge: grades each answer against the expert answer on a 1-5 scale.
+Agreement: how well the judge's grades match the expert's own grades (before we trust the judge).
 """
 
 from __future__ import annotations
 
 import json
+import random
 import re
 import time
 from dataclasses import dataclass
@@ -42,8 +44,8 @@ def docs_of(chunk_ids: list[str]) -> list[str]:
 
 
 def is_abstention(answer: str) -> bool:
-    """True if the system said it doesn't know."""
-    return answer.strip().lower().startswith("i don't know")
+    """True if the system says it doesn't know, anywhere in the answer ("... not in the sources. I don't know.")."""
+    return "i don't know" in answer.lower()
 
 
 def rule_scores(output: dict, expected_doc_ids: list[str], category: str) -> dict[str, float]:
@@ -199,3 +201,59 @@ def judge_run(system: str, items: list[EvalItem]) -> list[dict]:
     client.flush()
     save_rows(rows, path)
     return rows
+
+
+# --- judge vs. expert agreement ---
+
+def pick_answers_to_rate(rows_by_system: dict[str, list[dict]], seed: int) -> list[dict]:
+    """One answer per question from a randomly chosen system, in random order, so the expert rates blind."""
+    rng = random.Random(seed)
+    by_id = {system: {row["id"]: row for row in rows} for system, rows in rows_by_system.items()}
+    ids = sorted(next(iter(by_id.values())))
+    picked = [{"id": i, "system": rng.choice(sorted(by_id)), "expert_score": ""} for i in ids]
+    rng.shuffle(picked)
+    return picked
+
+
+def agreement(expert: list[int], judge: list[int], pass_score: int = JUDGE_PASS_SCORE) -> dict[str, float]:
+    """Compare two raters on the same answers: exact match, pass/fail match, kappas and rank correlation."""
+    import pandas as pd
+    from sklearn.metrics import cohen_kappa_score
+    expert_pass = [score >= pass_score for score in expert]
+    judge_pass = [score >= pass_score for score in judge]
+    return {
+        "n": len(expert),
+        "exact_agreement": round(sum(e == j for e, j in zip(expert, judge)) / len(expert), 2),
+        "pass_fail_agreement": round(sum(e == j for e, j in zip(expert_pass, judge_pass)) / len(expert), 2),
+        "kappa_pass_fail": round(cohen_kappa_score(expert_pass, judge_pass), 2),
+        "kappa_weighted": round(cohen_kappa_score(expert, judge, weights="quadratic"), 2),
+        "spearman": round(pd.Series(expert).rank().corr(pd.Series(judge).rank()), 2),   # Pearson of the ranks
+    }
+
+
+# --- results table ---
+
+def pct(values: list[float]) -> str:
+    """Average of 0/1 values as a percentage, e.g. '84 %'."""
+    return f"{round(100 * sum(values) / len(values))} %" if values else "-"
+
+
+def results_table(rows: list[dict]) -> dict[str, str]:
+    """The headline metrics of one system. Answer metrics use the answerable questions only."""
+    answerable = [r["scores"] for r in rows if r["category"] != "no_answer"]
+    no_answer = [r["scores"] for r in rows if r["category"] == "no_answer"]
+    latencies = sorted(r["latency_s"] for r in rows)
+    return {
+        "Correct source found (at least one)": pct([s["retrieval_hit"] for s in answerable]),
+        "All expected sources found": pct([s["retrieval_recall"] for s in answerable]),
+        "Answer correct (judge >= 4)": pct([s["answer_correct"] for s in answerable]),
+        "Citations correct": pct([s["citation_correct"] for s in answerable]),
+        'Correct "I don\'t know" (no answer exists)': f"{int(sum(s['correct_abstention'] for s in no_answer))}/{len(no_answer)}",
+        'Wrong "I don\'t know" (answer exists)': f"{int(sum(s['abstained'] for s in answerable))}/{len(answerable)}",
+        "Median latency": f"{latencies[len(latencies) // 2]:.1f} s",
+    }
+
+
+def correct_by_category(rows: list[dict]) -> dict[str, str]:
+    """Share of correct answers (judge >= 4) per question category."""
+    return {c: pct([r["scores"]["answer_correct"] for r in rows if r["category"] == c]) for c in CATEGORIES}
