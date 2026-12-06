@@ -42,3 +42,5 @@ TRACING = bool(os.getenv("LANGFUSE_PUBLIC_KEY"))   # send traces to LangFuse onl
 # Step 6: evaluation
 EVAL_DIR = DATA_DIR / "eval"
 EVAL_SET_JSONL = EVAL_DIR / "eval_set.jsonl"   # questions + expert answers + expected documents (written by hand)
+EVAL_RUNS_DIR = EVAL_DIR / "runs"              # each system's answers and scores, one file per system
+LANGFUSE_DATASET = "ax200-eval"                # dataset name in LangFuse
